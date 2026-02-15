@@ -1,0 +1,17 @@
+twitch:
+  stream_key: "live_YOUR_STREAM_KEY_HERE"
+  server: "rtmp://live.twitch.tv/app"
+
+alertpix:
+  widget_url: "https://widget.alertpix.live/qrcode/69911019d18e1382ce24aa8c"
+  refresh_interval: 30
+
+overlay:
+  position: "top-right"
+  size: 150
+  margin: 20
+
+capture:
+  iphone_name: "iPhone"
+  fps: 30
+  bitrate: "4500k"
