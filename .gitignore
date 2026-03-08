@@ -2,4 +2,5 @@ __pycache__/
 *.pyc
 .venv/
 config.yaml
-/overlay_qrcode.png
+overlay_*.png
+.claude-memory/

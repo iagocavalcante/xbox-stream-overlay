@@ -64,7 +64,7 @@ twitch:
   server: "rtmp://live.twitch.tv/app"
 
 alertpix:
-  widget_url: "https://widget.alertpix.live/qrcode/69911019d18e1382ce24aa8c"
+  widget_url: "https://widget.alertpix.live/qrcode/YOUR_WIDGET_ID"
   refresh_interval: 30
 
 overlay:

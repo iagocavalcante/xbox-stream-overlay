@@ -35,7 +35,7 @@ Xbox Series S → iPhone (Xbox Remote Play via Wi-Fi)
 - Background thread using Playwright (headless Chromium)
 - Screenshots the AlertPix widget page every 30 seconds
 - Saves to a temp PNG file that FFmpeg reads as the overlay source
-- URL: `https://widget.alertpix.live/qrcode/69911019d18e1382ce24aa8c`
+- URL: `https://widget.alertpix.live/qrcode/YOUR_WIDGET_ID`
 
 ### 2. Stream Pipeline
 
@@ -53,7 +53,7 @@ twitch:
   server: "rtmp://live.twitch.tv/app"
 
 alertpix:
-  widget_url: "https://widget.alertpix.live/qrcode/69911019d18e1382ce24aa8c"
+  widget_url: "https://widget.alertpix.live/qrcode/YOUR_WIDGET_ID"
   refresh_interval: 30  # seconds
 
 overlay:
