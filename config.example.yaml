@@ -1,6 +1,6 @@
 twitch:
   stream_key: "live_YOUR_STREAM_KEY_HERE"
-  server: "rtmp://live.twitch.tv/app"
+  server: "rtmps://live.twitch.tv:443/app"
 
 alertpix:
   widget_url: "https://widget.alertpix.live/qrcode/69911019d18e1382ce24aa8c"
@@ -12,6 +12,17 @@ overlay:
   margin: 20
 
 capture:
+  # Source: "iphone" (USB via AVFoundation) or "screen" (macOS screen capture)
+  source: screen
+
+  # iPhone mode settings
   iphone_name: "iPhone"
+
+  # Screen mode settings — device name from `--list-devices`
+  screen_device: "Capture screen 0"
+
+  # Audio from Mac (e.g. BlackHole loopback) — used in both modes
+  mac_audio_device: "BlackHole 2ch"
+
   fps: 30
   bitrate: "4500k"

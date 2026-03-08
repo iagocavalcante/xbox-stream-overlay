@@ -6,16 +6,12 @@ class ConfigError(Exception):
     pass
 
 
-REQUIRED = {
-    "twitch": ["stream_key", "server"],
-    "alertpix": ["widget_url"],
-    "capture": ["iphone_name"],
-}
-
-DEFAULTS = {
-    "alertpix": {"refresh_interval": 30},
-    "overlay": {"position": "top-right", "size": 150, "margin": 20},
-    "capture": {"fps": 30, "bitrate": "4500k"},
+WIDGET_DEFAULTS = {
+    "width": 400,
+    "height": 400,
+    "position": "top-right",
+    "margin": 20,
+    "refresh_interval": 30,
 }
 
 
@@ -26,19 +22,30 @@ def load_config(path: str) -> dict:
     with open(path) as f:
         cfg = yaml.safe_load(f) or {}
 
-    # Apply defaults
-    for section, defaults in DEFAULTS.items():
-        if section not in cfg:
-            cfg[section] = {}
-        for key, value in defaults.items():
-            cfg[section].setdefault(key, value)
+    # Validate twitch
+    if "twitch" not in cfg:
+        raise ConfigError("Missing config section: twitch")
+    for key in ["stream_key", "server"]:
+        if key not in cfg["twitch"]:
+            raise ConfigError(f"Missing required config key: twitch.{key}")
 
-    # Validate required keys
-    for section, keys in REQUIRED.items():
-        if section not in cfg:
-            raise ConfigError(f"Missing config section: {section}")
-        for key in keys:
-            if key not in cfg[section]:
-                raise ConfigError(f"Missing required config key: {section}.{key}")
+    # Validate and apply defaults to widgets
+    if "widgets" not in cfg or not cfg["widgets"]:
+        raise ConfigError("Missing config section: widgets (need at least one widget)")
+    for i, widget in enumerate(cfg["widgets"]):
+        if "url" not in widget:
+            raise ConfigError(f"Widget {i} missing required key: url")
+        for key, default in WIDGET_DEFAULTS.items():
+            widget.setdefault(key, default)
+
+    # Validate capture
+    if "capture" not in cfg:
+        raise ConfigError("Missing config section: capture")
+    cfg["capture"].setdefault("source", "iphone")
+    if cfg["capture"]["source"] not in ("iphone", "screen"):
+        raise ConfigError("capture.source must be 'iphone' or 'screen'")
+    cfg["capture"].setdefault("screen_device", "Capture screen 0")
+    cfg["capture"].setdefault("fps", 30)
+    cfg["capture"].setdefault("bitrate", "4500k")
 
     return cfg

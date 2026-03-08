@@ -17,7 +17,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-OVERLAY_PATH = os.path.join(os.path.dirname(__file__), "overlay_qrcode.png")
+BASE_DIR = os.path.dirname(__file__)
 
 
 def cmd_list_devices():
@@ -37,79 +37,141 @@ def cmd_stream(config_path: str):
         logger.error("Config error: %s", e)
         sys.exit(1)
 
-    # Find iPhone device
-    result = find_iphone_device(cfg["capture"]["iphone_name"])
-    if result is None:
-        logger.error(
-            "iPhone '%s' not found. Connect via USB and trust the Mac.",
-            cfg["capture"]["iphone_name"],
+    capture = cfg["capture"]
+    source = capture["source"]
+    mac_audio = capture.get("mac_audio_device", "")
+
+    # Resolve video/audio devices based on source mode
+    if source == "screen":
+        screen_device = capture["screen_device"]
+        logger.info("Screen capture mode — device: %s, audio: %s",
+                     screen_device, mac_audio or "(none)")
+        pipeline_kwargs = dict(
+            source="screen",
+            screen_device=screen_device,
+            mac_audio_device=mac_audio,
         )
-        logger.info("Available devices:")
-        cmd_list_devices()
-        sys.exit(1)
-
-    video_device, audio_device = result
-    logger.info("Found iPhone — video: [%s], audio: [%s]", video_device, audio_device)
-
-    # Start widget capturer
-    capturer = WidgetCapturer(
-        widget_url=cfg["alertpix"]["widget_url"],
-        output_path=OVERLAY_PATH,
-        refresh_interval=cfg["alertpix"]["refresh_interval"],
-    )
-    capturer.start()
-
-    # Wait for first screenshot
-    logger.info("Waiting for first QR code capture...")
-    for _ in range(30):
-        if os.path.exists(OVERLAY_PATH):
-            break
-        time.sleep(1)
     else:
-        logger.error("Timed out waiting for QR code screenshot")
-        capturer.stop()
-        sys.exit(1)
+        # iPhone mode — use explicit indices if provided, otherwise auto-detect
+        if capture.get("video_device"):
+            video_device = capture["video_device"]
+            audio_device = capture.get("audio_device", video_device)
+            logger.info("Using configured devices — video: [%s], audio: [%s]",
+                         video_device, audio_device)
+        else:
+            result = find_iphone_device(capture.get("iphone_name", "iPhone"))
+            if result is None:
+                logger.error("iPhone not found. Connect via USB and trust the Mac.")
+                logger.info("Available devices:")
+                cmd_list_devices()
+                sys.exit(1)
+            video_device, audio_device = result
+            logger.info("Found iPhone — video: [%s], audio: [%s]",
+                         video_device, audio_device)
+
+        pipeline_kwargs = dict(
+            source="iphone",
+            video_device=video_device,
+            audio_device=audio_device or video_device,
+            mac_audio_device=mac_audio,
+        )
+
+    # Start widget capturers
+    capturers = []
+    overlay_paths = []
+    for i, widget in enumerate(cfg["widgets"]):
+        name = widget.get("name", f"widget_{i}")
+        overlay_path = os.path.join(BASE_DIR, f"overlay_{name}.png")
+        overlay_paths.append(overlay_path)
+
+        capturer = WidgetCapturer(
+            widget_url=widget["url"],
+            output_path=overlay_path,
+            refresh_interval=widget["refresh_interval"],
+            width=widget["width"],
+            height=widget["height"],
+        )
+        capturer.start()
+        capturers.append(capturer)
+        logger.info("Widget '%s' capturer started (%dx%d, every %ds)",
+                     name, widget["width"], widget["height"], widget["refresh_interval"])
+
+    # Wait for first screenshot of each widget
+    logger.info("Waiting for widget captures...")
+    for path in overlay_paths:
+        for _ in range(30):
+            if os.path.exists(path):
+                break
+            time.sleep(1)
+        else:
+            logger.error("Timed out waiting for widget screenshot: %s", path)
+            for c in capturers:
+                c.stop()
+            sys.exit(1)
+
+    # Build overlay list for FFmpeg
+    overlays = []
+    for i, widget in enumerate(cfg["widgets"]):
+        overlays.append({
+            "path": overlay_paths[i],
+            "width": widget["width"],
+            "height": widget["height"],
+            "position": widget["position"],
+            "margin": widget["margin"],
+        })
 
     # Build RTMP URL
     rtmp_url = f"{cfg['twitch']['server']}/{cfg['twitch']['stream_key']}"
 
     # Start stream pipeline
     pipeline = StreamPipeline(
-        video_device=video_device,
-        audio_device=audio_device or video_device,
-        overlay_path=OVERLAY_PATH,
+        overlays=overlays,
         rtmp_url=rtmp_url,
-        fps=cfg["capture"]["fps"],
-        bitrate=cfg["capture"]["bitrate"],
-        overlay_size=cfg["overlay"]["size"],
-        overlay_margin=cfg["overlay"]["margin"],
-        overlay_position=cfg["overlay"]["position"],
+        fps=capture["fps"],
+        bitrate=capture["bitrate"],
+        **pipeline_kwargs,
     )
     pipeline.start()
-    logger.info("Streaming to Twitch! Press Ctrl+C to stop.")
+    logger.info("Streaming to Twitch! Press Ctrl+C to stop. Send SIGUSR1 to restart FFmpeg.")
+
+    # Handle SIGUSR1 for manual restart
+    def handle_restart(sig, frame):
+        logger.info("Received SIGUSR1 — restarting stream")
+        pipeline.restart()
+
+    signal.signal(signal.SIGUSR1, handle_restart)
 
     # Handle graceful shutdown
     def shutdown(sig, frame):
         logger.info("Shutting down...")
         pipeline.stop()
-        capturer.stop()
-        if os.path.exists(OVERLAY_PATH):
-            os.remove(OVERLAY_PATH)
+        for c in capturers:
+            c.stop()
+        for path in overlay_paths:
+            if os.path.exists(path):
+                os.remove(path)
         sys.exit(0)
 
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
 
-    # Keep alive
-    while pipeline.is_running():
-        time.sleep(1)
+    # Keep alive — the watchdog inside StreamPipeline handles auto-restart
+    while True:
+        if pipeline.is_running():
+            time.sleep(1)
+        else:
+            # Process exited but watchdog may restart it; wait briefly
+            time.sleep(2)
+            if not pipeline.is_running():
+                logger.warning("FFmpeg process exited and did not restart")
+                break
 
-    logger.warning("FFmpeg process exited unexpectedly")
-    capturer.stop()
+    for c in capturers:
+        c.stop()
 
 
 def cli():
-    parser = argparse.ArgumentParser(description="Xbox Stream Overlay — QR Code for AlertPix")
+    parser = argparse.ArgumentParser(description="Xbox Stream Overlay — AlertPix widgets")
     parser.add_argument("--config", "-c", default="config.yaml", help="Path to config file")
     parser.add_argument("--list-devices", action="store_true", help="List AVFoundation devices")
 
